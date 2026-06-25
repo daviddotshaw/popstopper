@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1a1a2e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PopStopper" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>PopStopper</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #1a1a2e;
+      color: #fff;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      user-select: none;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 4px;
+      text-align: center;
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: #aaa;
+      margin-bottom: 40px;
+      text-align: center;
+    }
+
+    /* Big status circle */
+    .status-ring {
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      border: 6px solid #333;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 40px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      position: relative;
+    }
+
+    .status-ring.listening {
+      border-color: #f4a261;
+      box-shadow: 0 0 30px rgba(244, 162, 97, 0.4);
+    }
+
+    .status-ring.pop {
+      border-color: #fff;
+      box-shadow: 0 0 50px rgba(255,255,255,0.7);
+    }
+
+    .status-ring.done {
+      border-color: #2ec4b6;
+      box-shadow: 0 0 40px rgba(46, 196, 182, 0.5);
+      animation: pulse-done 1s ease-in-out infinite;
+    }
+
+    @keyframes pulse-done {
+      0%, 100% { box-shadow: 0 0 40px rgba(46, 196, 182, 0.5); }
+      50% { box-shadow: 0 0 70px rgba(46, 196, 182, 0.9); }
+    }
+
+    .status-emoji {
+      font-size: 4rem;
+      line-height: 1;
+      margin-bottom: 8px;
+    }
+
+    .status-text {
+      font-size: 1rem;
+      color: #ccc;
+      text-align: center;
+      padding: 0 16px;
+    }
+
+    .status-text.done-text {
+      color: #2ec4b6;
+      font-weight: bold;
+      font-size: 1.1rem;
+    }
+
+    /* Countdown bar */
+    .silence-bar-wrap {
+      width: 100%;
+      max-width: 320px;
+      margin-bottom: 32px;
+      display: none;
+    }
+
+    .silence-bar-wrap.visible { display: block; }
+
+    .silence-label {
+      font-size: 0.8rem;
+      color: #aaa;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .silence-bar {
+      width: 100%;
+      height: 12px;
+      background: #333;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .silence-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #f4a261, #e76f51);
+      border-radius: 6px;
+      width: 0%;
+      transition: width 0.2s linear;
+    }
+
+    /* Stats */
+    .stats {
+      display: flex;
+      gap: 32px;
+      margin-bottom: 40px;
+    }
+
+    .stat {
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 2.2rem;
+      font-weight: bold;
+      color: #f4a261;
+      line-height: 1;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      color: #888;
+      margin-top: 4px;
+    }
+
+    /* Buttons */
+    .btn {
+      width: 100%;
+      max-width: 320px;
+      padding: 18px;
+      border: none;
+      border-radius: 16px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.1s;
+      margin-bottom: 12px;
+    }
+
+    .btn:active { transform: scale(0.97); }
+
+    .btn-start {
+      background: linear-gradient(135deg, #f4a261, #e76f51);
+      color: #fff;
+    }
+
+    .btn-stop {
+      background: #333;
+      color: #fff;
+    }
+
+    .btn-reset {
+      background: transparent;
+      color: #888;
+      border: 2px solid #333;
+    }
+
+    /* Volume meter */
+    .volume-meter {
+      width: 100%;
+      max-width: 320px;
+      height: 6px;
+      background: #222;
+      border-radius: 3px;
+      overflow: hidden;
+      margin-bottom: 32px;
+      display: none;
+    }
+
+    .volume-meter.visible { display: block; }
+
+    .volume-fill {
+      height: 100%;
+      background: #f4a261;
+      border-radius: 3px;
+      width: 0%;
+      transition: width 0.05s;
+    }
+
+    .error-msg {
+      color: #e76f51;
+      font-size: 0.85rem;
+      text-align: center;
+      margin-bottom: 16px;
+      display: none;
+    }
+
+    .install-hint {
+      font-size: 0.75rem;
+      color: #555;
+      text-align: center;
+      margin-top: 16px;
+    }
+
+    /* sensitivity control */
+    .sensitivity-wrap {
+      width: 100%;
+      max-width: 320px;
+      margin-bottom: 24px;
+    }
+
+    .sensitivity-label {
+      font-size: 0.8rem;
+      color: #888;
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    input[type=range] {
+      width: 100%;
+      accent-color: #f4a261;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>🍿 Popcorn Alarm</h1>
+  <p class="subtitle">Listen for pops · Stop at the right time</p>
+
+  <div class="status-ring" id="statusRing">
+    <div class="status-emoji" id="statusEmoji">🎙️</div>
+    <div class="status-text" id="statusText">Tap Start to begin</div>
+  </div>
+
+  <div class="silence-bar-wrap" id="silenceBarWrap">
+    <div class="silence-label">
+      <span>Silence gap</span>
+      <span id="silenceTimer">0.0s / 5.0s</span>
+    </div>
+    <div class="silence-bar">
+      <div class="silence-fill" id="silenceFill"></div>
+    </div>
+  </div>
+
+  <div class="volume-meter" id="volumeMeter">
+    <div class="volume-fill" id="volumeFill"></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-value" id="popCount">0</div>
+      <div class="stat-label">Pops heard</div>
+    </div>
+    <div class="stat">
+      <div class="stat-value" id="pieceCount">~0</div>
+      <div class="stat-label">Est. pieces</div>
+    </div>
+  </div>
+
+  <div class="sensitivity-wrap">
+    <div class="sensitivity-label">
+      <span>Mic sensitivity</span>
+      <span id="sensVal">Medium</span>
+    </div>
+    <input type="range" id="sensitivity" min="1" max="5" value="3" />
+  </div>
+
+  <p class="error-msg" id="errorMsg"></p>
+
+  <button class="btn btn-start" id="btnStart">▶ Start Listening</button>
+  <button class="btn btn-stop" id="btnStop" style="display:none">⏹ Stop</button>
+  <button class="btn btn-reset" id="btnReset" style="display:none">↺ Reset</button>
+
+  <p class="install-hint">Tip: Add to Home Screen for a full-screen app experience</p>
+
+<script>
+  // --- Config ---
+  const SILENCE_THRESHOLD_SEC = 5.0;   // gap that triggers alarm
+  const POP_COOLDOWN_MS = 80;          // ignore repeated triggers within this window
+  const PIECES_PER_POP = 2;            // rough estimate
+
+  // Sensitivity levels → volume threshold (0–255 scale)
+  const SENS_THRESHOLDS = { 1: 60, 2: 45, 3: 30, 4: 18, 5: 10 };
+  const SENS_LABELS = { 1: 'Low', 2: 'Medium-Low', 3: 'Medium', 4: 'High', 5: 'Very High' };
+
+  // --- State ---
+  let audioCtx = null;
+  let analyser = null;
+  let micStream = null;
+  let rafId = null;
+  let listening = false;
+  let popCount = 0;
+  let lastPopTime = 0;
+  let silenceSince = null;
+  let alarmPlayed = false;
+
+  // --- DOM ---
+  const ring      = document.getElementById('statusRing');
+  const emoji     = document.getElementById('statusEmoji');
+  const statusTxt = document.getElementById('statusText');
+  const silenceWrap  = document.getElementById('silenceBarWrap');
+  const silenceFill  = document.getElementById('silenceFill');
+  const silenceTimer = document.getElementById('silenceTimer');
+  const volMeter  = document.getElementById('volumeMeter');
+  const volFill   = document.getElementById('volumeFill');
+  const popCountEl   = document.getElementById('popCount');
+  const pieceCountEl = document.getElementById('pieceCount');
+  const errorMsg  = document.getElementById('errorMsg');
+  const btnStart  = document.getElementById('btnStart');
+  const btnStop   = document.getElementById('btnStop');
+  const btnReset  = document.getElementById('btnReset');
+  const sensSlider = document.getElementById('sensitivity');
+  const sensVal   = document.getElementById('sensVal');
+
+  // --- Sensitivity slider ---
+  sensSlider.addEventListener('input', () => {
+    sensVal.textContent = SENS_LABELS[sensSlider.value];
+  });
+
+  // --- Alarm sound (generated, no file needed) ---
+  function playAlarm() {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const notes = [523, 659, 784, 1047]; // C5 E5 G5 C6
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + i * 0.18;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(0.6, start + 0.05);
+      gain.gain.linearRampToValueAtTime(0, start + 0.16);
+      osc.start(start);
+      osc.stop(start + 0.2);
+    });
+    // Repeat twice
+    setTimeout(() => {
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * 0.18;
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(0.7, start + 0.05);
+        gain.gain.linearRampToValueAtTime(0, start + 0.16);
+        osc.start(start);
+        osc.stop(start + 0.2);
+      });
+    }, 800);
+  }
+
+  // --- Pop flash ---
+  function flashPop() {
+    ring.classList.add('pop');
+    setTimeout(() => ring.classList.remove('pop'), 120);
+  }
+
+  // --- Main audio loop ---
+  function tick() {
+    if (!listening) return;
+    rafId = requestAnimationFrame(tick);
+
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteTimeDomainData(data);
+
+    // Peak amplitude (deviation from 128 = silence)
+    let peak = 0;
+    for (let i = 0; i < data.length; i++) {
+      const v = Math.abs(data[i] - 128);
+      if (v > peak) peak = v;
+    }
+
+    // Volume bar (0–128 mapped to 0–100%)
+    volFill.style.width = Math.min(100, (peak / 128) * 100 * 2) + '%';
+
+    const threshold = SENS_THRESHOLDS[sensSlider.value];
+    const now = performance.now();
+    const isLoud = peak > threshold;
+
+    if (isLoud) {
+      if (now - lastPopTime > POP_COOLDOWN_MS) {
+        lastPopTime = now;
+        popCount++;
+        popCountEl.textContent = popCount;
+        pieceCountEl.textContent = '~' + (popCount * PIECES_PER_POP);
+        flashPop();
+      }
+      silenceSince = now; // reset silence clock
+    }
+
+    // Silence gap logic — only start counting after first pop
+    if (popCount > 0 && !alarmPlayed) {
+      if (silenceSince === null) silenceSince = now;
+      const silenceSec = (now - silenceSince) / 1000;
+      const pct = Math.min(100, (silenceSec / SILENCE_THRESHOLD_SEC) * 100);
+
+      silenceWrap.classList.add('visible');
+      silenceFill.style.width = pct + '%';
+      silenceTimer.textContent = silenceSec.toFixed(1) + 's / ' + SILENCE_THRESHOLD_SEC.toFixed(1) + 's';
+
+      if (silenceSec >= SILENCE_THRESHOLD_SEC) {
+        triggerAlarm();
+      }
+    }
+  }
+
+  function triggerAlarm() {
+    alarmPlayed = true;
+    listening = false;
+    cancelAnimationFrame(rafId);
+    stopMic();
+
+    ring.className = 'status-ring done';
+    emoji.textContent = '✅';
+    statusTxt.className = 'status-text done-text';
+    statusTxt.textContent = 'Popcorn is ready!';
+    silenceFill.style.width = '100%';
+    volMeter.classList.remove('visible');
+    btnStop.style.display = 'none';
+    btnReset.style.display = 'block';
+
+    playAlarm();
+
+    // Vibrate if supported
+    if (navigator.vibrate) {
+      navigator.vibrate([300, 100, 300, 100, 600]);
+    }
+  }
+
+  function stopMic() {
+    if (micStream) {
+      micStream.getTracks().forEach(t => t.stop());
+      micStream = null;
+    }
+    if (audioCtx) {
+      audioCtx.close();
+      audioCtx = null;
+    }
+  }
+
+  // --- Start ---
+  btnStart.addEventListener('click', async () => {
+    errorMsg.style.display = 'none';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      micStream = stream;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+
+      listening = true;
+      alarmPlayed = false;
+      silenceSince = null;
+
+      ring.className = 'status-ring listening';
+      emoji.textContent = '👂';
+      statusTxt.className = 'status-text';
+      statusTxt.textContent = 'Listening for pops…';
+      volMeter.classList.add('visible');
+      silenceWrap.classList.remove('visible');
+      btnStart.style.display = 'none';
+      btnStop.style.display = 'block';
+      btnReset.style.display = 'none';
+
+      tick();
+    } catch (e) {
+      errorMsg.textContent = 'Microphone access denied. Please allow mic access and try again.';
+      errorMsg.style.display = 'block';
+    }
+  });
+
+  // --- Stop ---
+  btnStop.addEventListener('click', () => {
+    listening = false;
+    cancelAnimationFrame(rafId);
+    stopMic();
+    ring.className = 'status-ring';
+    emoji.textContent = '🎙️';
+    statusTxt.className = 'status-text';
+    statusTxt.textContent = 'Stopped. Tap Reset to start over.';
+    volMeter.classList.remove('visible');
+    btnStop.style.display = 'none';
+    btnReset.style.display = 'block';
+    btnStart.style.display = 'none';
+  });
+
+  // --- Reset ---
+  btnReset.addEventListener('click', () => {
+    popCount = 0;
+    lastPopTime = 0;
+    silenceSince = null;
+    alarmPlayed = false;
+    popCountEl.textContent = '0';
+    pieceCountEl.textContent = '~0';
+    silenceFill.style.width = '0%';
+    silenceTimer.textContent = '0.0s / 5.0s';
+    silenceWrap.classList.remove('visible');
+    volFill.style.width = '0%';
+    ring.className = 'status-ring';
+    emoji.textContent = '🎙️';
+    statusTxt.className = 'status-text';
+    statusTxt.textContent = 'Tap Start to begin';
+    btnReset.style.display = 'none';
+    btnStart.style.display = 'block';
+  });
+</script>
+</body>
+</html>
