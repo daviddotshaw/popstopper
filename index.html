@@ -39,7 +39,6 @@
       text-align: center;
     }
 
-    /* Big status circle */
     .status-ring {
       width: 220px;
       height: 220px;
@@ -67,12 +66,12 @@
     .status-ring.done {
       border-color: #2ec4b6;
       box-shadow: 0 0 40px rgba(46, 196, 182, 0.5);
-      animation: pulse-done 1s ease-in-out infinite;
+      animation: pulse-done 0.6s ease-in-out infinite;
     }
 
     @keyframes pulse-done {
-      0%, 100% { box-shadow: 0 0 40px rgba(46, 196, 182, 0.5); }
-      50% { box-shadow: 0 0 70px rgba(46, 196, 182, 0.9); }
+      0%, 100% { box-shadow: 0 0 40px rgba(46, 196, 182, 0.5); transform: scale(1); }
+      50% { box-shadow: 0 0 80px rgba(46, 196, 182, 1); transform: scale(1.04); }
     }
 
     .status-emoji {
@@ -94,7 +93,6 @@
       font-size: 1.1rem;
     }
 
-    /* Countdown bar */
     .silence-bar-wrap {
       width: 100%;
       max-width: 320px;
@@ -128,19 +126,13 @@
       transition: width 0.2s linear;
     }
 
-    /* Stats */
     .stats {
-      display: flex;
-      gap: 32px;
       margin-bottom: 40px;
-    }
-
-    .stat {
       text-align: center;
     }
 
     .stat-value {
-      font-size: 2.2rem;
+      font-size: 3rem;
       font-weight: bold;
       color: #f4a261;
       line-height: 1;
@@ -152,7 +144,6 @@
       margin-top: 4px;
     }
 
-    /* Buttons */
     .btn {
       width: 100%;
       max-width: 320px;
@@ -178,13 +169,24 @@
       color: #fff;
     }
 
+    .btn-stop-alarm {
+      background: linear-gradient(135deg, #e63946, #c1121f);
+      color: #fff;
+      font-size: 1.2rem;
+      animation: alarm-btn-pulse 0.6s ease-in-out infinite;
+    }
+
+    @keyframes alarm-btn-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.75; }
+    }
+
     .btn-reset {
       background: transparent;
       color: #888;
       border: 2px solid #333;
     }
 
-    /* Volume meter */
     .volume-meter {
       width: 100%;
       max-width: 320px;
@@ -221,7 +223,6 @@
       margin-top: 16px;
     }
 
-    /* sensitivity control */
     .sensitivity-wrap {
       width: 100%;
       max-width: 320px;
@@ -244,7 +245,7 @@
 </head>
 <body>
 
-  <h1>🍿 Popcorn Alarm</h1>
+  <h1>🍿 PopStopper</h1>
   <p class="subtitle">Listen for pops · Stop at the right time</p>
 
   <div class="status-ring" id="statusRing">
@@ -267,14 +268,8 @@
   </div>
 
   <div class="stats">
-    <div class="stat">
-      <div class="stat-value" id="popCount">0</div>
-      <div class="stat-label">Pops heard</div>
-    </div>
-    <div class="stat">
-      <div class="stat-value" id="pieceCount">~0</div>
-      <div class="stat-label">Est. pieces</div>
-    </div>
+    <div class="stat-value" id="popCount">0</div>
+    <div class="stat-label">Pops heard</div>
   </div>
 
   <div class="sensitivity-wrap">
@@ -289,21 +284,25 @@
 
   <button class="btn btn-start" id="btnStart">▶ Start Listening</button>
   <button class="btn btn-stop" id="btnStop" style="display:none">⏹ Stop</button>
+  <button class="btn btn-stop-alarm" id="btnStopAlarm" style="display:none">🔕 Stop Alarm</button>
   <button class="btn btn-reset" id="btnReset" style="display:none">↺ Reset</button>
 
   <p class="install-hint">Tip: Add to Home Screen for a full-screen app experience</p>
 
 <script>
-  // --- Config ---
-  const SILENCE_THRESHOLD_SEC = 5.0;   // gap that triggers alarm
-  const POP_COOLDOWN_MS = 80;          // ignore repeated triggers within this window
-  const PIECES_PER_POP = 2;            // rough estimate
+  const SILENCE_THRESHOLD_SEC = 5.0;
+  const POP_COOLDOWN_MS = 150;      // minimum ms between counted pops
+  const ALARM_DURATION_SEC = 10;    // how long the alarm plays
 
-  // Sensitivity levels → volume threshold (0–255 scale)
-  const SENS_THRESHOLDS = { 1: 60, 2: 45, 3: 30, 4: 18, 5: 10 };
+  // Sensitivity levels → peak amplitude threshold (0–128 scale)
+  // Rebalanced: Medium is now what used to be High
+  const SENS_THRESHOLDS = { 1: 55, 2: 35, 3: 18, 4: 10, 5: 5 };
   const SENS_LABELS = { 1: 'Low', 2: 'Medium-Low', 3: 'Medium', 4: 'High', 5: 'Very High' };
 
-  // --- State ---
+  // Pop detection: require energy spread across low+mid+high bands
+  // This filters out sustained sounds (voices, hum) which concentrate in fewer bands
+  const BAND_SPREAD_THRESHOLD = 0.35; // fraction of bands that must be active
+
   let audioCtx = null;
   let analyser = null;
   let micStream = null;
@@ -313,107 +312,152 @@
   let lastPopTime = 0;
   let silenceSince = null;
   let alarmPlayed = false;
+  let alarmCtx = null;
+  let alarmInterval = null;
+  let prevPeak = 0; // for transient detection
 
-  // --- DOM ---
-  const ring      = document.getElementById('statusRing');
-  const emoji     = document.getElementById('statusEmoji');
-  const statusTxt = document.getElementById('statusText');
+  const ring         = document.getElementById('statusRing');
+  const emoji        = document.getElementById('statusEmoji');
+  const statusTxt    = document.getElementById('statusText');
   const silenceWrap  = document.getElementById('silenceBarWrap');
   const silenceFill  = document.getElementById('silenceFill');
   const silenceTimer = document.getElementById('silenceTimer');
-  const volMeter  = document.getElementById('volumeMeter');
-  const volFill   = document.getElementById('volumeFill');
+  const volMeter     = document.getElementById('volumeMeter');
+  const volFill      = document.getElementById('volumeFill');
   const popCountEl   = document.getElementById('popCount');
-  const pieceCountEl = document.getElementById('pieceCount');
-  const errorMsg  = document.getElementById('errorMsg');
-  const btnStart  = document.getElementById('btnStart');
-  const btnStop   = document.getElementById('btnStop');
-  const btnReset  = document.getElementById('btnReset');
-  const sensSlider = document.getElementById('sensitivity');
-  const sensVal   = document.getElementById('sensVal');
+  const errorMsg     = document.getElementById('errorMsg');
+  const btnStart     = document.getElementById('btnStart');
+  const btnStop      = document.getElementById('btnStop');
+  const btnStopAlarm = document.getElementById('btnStopAlarm');
+  const btnReset     = document.getElementById('btnReset');
+  const sensSlider   = document.getElementById('sensitivity');
+  const sensVal      = document.getElementById('sensVal');
 
-  // --- Sensitivity slider ---
   sensSlider.addEventListener('input', () => {
     sensVal.textContent = SENS_LABELS[sensSlider.value];
   });
 
-  // --- Alarm sound (generated, no file needed) ---
-  function playAlarm() {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const notes = [523, 659, 784, 1047]; // C5 E5 G5 C6
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const start = ctx.currentTime + i * 0.18;
-      gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(0.6, start + 0.05);
-      gain.gain.linearRampToValueAtTime(0, start + 0.16);
-      osc.start(start);
-      osc.stop(start + 0.2);
-    });
-    // Repeat twice
-    setTimeout(() => {
+  // Play one rising-then-repeating alarm chord, returns AudioContext so we can stop it
+  function startAlarm() {
+    alarmCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playChord(ctx, startTime, volume) {
+      const notes = [523, 659, 784, 1047, 1319]; // C5 E5 G5 C6 E6
       notes.forEach((freq, i) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.type = 'sine';
+        osc.type = 'triangle';
         osc.frequency.value = freq;
-        const start = ctx.currentTime + i * 0.18;
-        gain.gain.setValueAtTime(0, start);
-        gain.gain.linearRampToValueAtTime(0.7, start + 0.05);
-        gain.gain.linearRampToValueAtTime(0, start + 0.16);
-        osc.start(start);
-        osc.stop(start + 0.2);
+        const t = startTime + i * 0.12;
+        gain.gain.setValueAtTime(0, t);
+        gain.gain.linearRampToValueAtTime(volume, t + 0.04);
+        gain.gain.linearRampToValueAtTime(volume * 0.6, t + 0.25);
+        gain.gain.linearRampToValueAtTime(0, t + 0.4);
+        osc.start(t);
+        osc.stop(t + 0.45);
       });
+    }
+
+    // Play immediately then repeat every 0.8s, getting louder each cycle up to max
+    let cycle = 0;
+    const maxCycles = Math.ceil(ALARM_DURATION_SEC / 0.8);
+    playChord(alarmCtx, alarmCtx.currentTime, 0.5);
+    alarmInterval = setInterval(() => {
+      cycle++;
+      if (cycle >= maxCycles) { stopAlarm(); return; }
+      const vol = Math.min(1.0, 0.5 + cycle * 0.08);
+      playChord(alarmCtx, alarmCtx.currentTime, vol);
     }, 800);
+
+    // Haptic: long intense pattern, repeated
+    if (navigator.vibrate) {
+      navigator.vibrate([
+        500, 100, 500, 100, 500, 200,
+        500, 100, 500, 100, 500, 200,
+        800, 200, 800
+      ]);
+    }
   }
 
-  // --- Pop flash ---
+  function stopAlarm() {
+    if (alarmInterval) { clearInterval(alarmInterval); alarmInterval = null; }
+    if (alarmCtx) { alarmCtx.close(); alarmCtx = null; }
+    if (navigator.vibrate) navigator.vibrate(0);
+    btnStopAlarm.style.display = 'none';
+    btnReset.style.display = 'block';
+  }
+
   function flashPop() {
     ring.classList.add('pop');
     setTimeout(() => ring.classList.remove('pop'), 120);
   }
 
-  // --- Main audio loop ---
+  // Detect whether current frame looks like a pop:
+  // 1. Peak amplitude above threshold
+  // 2. Sharp transient — peak rose significantly from last frame
+  // 3. Broadband energy spread — energy across many frequency bins (not just hum/voice)
+  function isPopEvent(timeDomainData, freqData, threshold) {
+    // Peak from time domain
+    let peak = 0;
+    for (let i = 0; i < timeDomainData.length; i++) {
+      const v = Math.abs(timeDomainData[i] - 128);
+      if (v > peak) peak = v;
+    }
+
+    if (peak < threshold) { prevPeak = peak * 0.7; return { detected: false, peak }; }
+
+    // Must be a rising transient (attack), not sustained noise
+    const isRising = peak > prevPeak * 1.4;
+    prevPeak = peak;
+    if (!isRising) return { detected: false, peak };
+
+    // Broadband check: count how many frequency bins have meaningful energy
+    // A pop spreads energy across many bins; a voice/hum concentrates in few
+    const binCount = freqData.length;
+    const energyThreshold = 30; // out of 255
+    let activeBins = 0;
+    for (let i = 0; i < binCount; i++) {
+      if (freqData[i] > energyThreshold) activeBins++;
+    }
+    const spread = activeBins / binCount;
+    if (spread < BAND_SPREAD_THRESHOLD) return { detected: false, peak };
+
+    return { detected: true, peak };
+  }
+
   function tick() {
     if (!listening) return;
     rafId = requestAnimationFrame(tick);
 
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    analyser.getByteTimeDomainData(data);
+    const timeData = new Uint8Array(analyser.fftSize);
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteTimeDomainData(timeData);
+    analyser.getByteFrequencyData(freqData);
 
-    // Peak amplitude (deviation from 128 = silence)
+    // Peak for volume meter
     let peak = 0;
-    for (let i = 0; i < data.length; i++) {
-      const v = Math.abs(data[i] - 128);
+    for (let i = 0; i < timeData.length; i++) {
+      const v = Math.abs(timeData[i] - 128);
       if (v > peak) peak = v;
     }
-
-    // Volume bar (0–128 mapped to 0–100%)
-    volFill.style.width = Math.min(100, (peak / 128) * 100 * 2) + '%';
+    volFill.style.width = Math.min(100, (peak / 128) * 200) + '%';
 
     const threshold = SENS_THRESHOLDS[sensSlider.value];
     const now = performance.now();
-    const isLoud = peak > threshold;
+    const { detected } = isPopEvent(timeData, freqData, threshold);
 
-    if (isLoud) {
+    if (detected) {
       if (now - lastPopTime > POP_COOLDOWN_MS) {
         lastPopTime = now;
         popCount++;
         popCountEl.textContent = popCount;
-        pieceCountEl.textContent = '~' + (popCount * PIECES_PER_POP);
         flashPop();
       }
-      silenceSince = now; // reset silence clock
+      silenceSince = now;
     }
 
-    // Silence gap logic — only start counting after first pop
     if (popCount > 0 && !alarmPlayed) {
       if (silenceSince === null) silenceSince = now;
       const silenceSec = (now - silenceSince) / 1000;
@@ -442,14 +486,9 @@
     silenceFill.style.width = '100%';
     volMeter.classList.remove('visible');
     btnStop.style.display = 'none';
-    btnReset.style.display = 'block';
+    btnStopAlarm.style.display = 'block';
 
-    playAlarm();
-
-    // Vibrate if supported
-    if (navigator.vibrate) {
-      navigator.vibrate([300, 100, 300, 100, 600]);
-    }
+    startAlarm();
   }
 
   function stopMic() {
@@ -463,7 +502,6 @@
     }
   }
 
-  // --- Start ---
   btnStart.addEventListener('click', async () => {
     errorMsg.style.display = 'none';
     try {
@@ -472,12 +510,13 @@
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const source = audioCtx.createMediaStreamSource(stream);
       analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 512;
+      analyser.fftSize = 1024;
       source.connect(analyser);
 
       listening = true;
       alarmPlayed = false;
       silenceSince = null;
+      prevPeak = 0;
 
       ring.className = 'status-ring listening';
       emoji.textContent = '👂';
@@ -496,7 +535,6 @@
     }
   });
 
-  // --- Stop ---
   btnStop.addEventListener('click', () => {
     listening = false;
     cancelAnimationFrame(rafId);
@@ -511,14 +549,18 @@
     btnStart.style.display = 'none';
   });
 
-  // --- Reset ---
+  btnStopAlarm.addEventListener('click', () => {
+    stopAlarm();
+  });
+
   btnReset.addEventListener('click', () => {
+    stopAlarm();
     popCount = 0;
     lastPopTime = 0;
     silenceSince = null;
     alarmPlayed = false;
+    prevPeak = 0;
     popCountEl.textContent = '0';
-    pieceCountEl.textContent = '~0';
     silenceFill.style.width = '0%';
     silenceTimer.textContent = '0.0s / 5.0s';
     silenceWrap.classList.remove('visible');
@@ -528,6 +570,7 @@
     statusTxt.className = 'status-text';
     statusTxt.textContent = 'Tap Start to begin';
     btnReset.style.display = 'none';
+    btnStopAlarm.style.display = 'none';
     btnStart.style.display = 'block';
   });
 </script>
